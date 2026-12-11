@@ -117,6 +117,18 @@ items:
     conditions:
       - '%menu-type% == MAIN'
 
+  search:
+    slot: 51
+    material: PLAYER_HEAD
+    texture: 'eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvYWZhN2YxOTFjYjk1OTAwMmExZmRmMmMxMDVlMmZhNjFjMjU4NGE4YzM2YmU0MTBmNTMxMDRiOWQyODRmMjBhMiJ9fX0='
+    name: 'lang:menu.main.search.name'
+    lore: 'lang:menu.main.search.lore'
+    actions:
+      - '[SEARCH]'
+      - '[SOUND] click'
+    conditions:
+      - '%menu-type% == MAIN'
+
   next-page:
     slot: 50
     material: PLAYER_HEAD
@@ -129,4 +141,4 @@ items:
       - '%menu-type% == MAIN'
 
 # Внутренняя метка для обновления встроенных лэйаутов без изменения отредактированных файлов.
-layout-version: 17
+layout-version: 18

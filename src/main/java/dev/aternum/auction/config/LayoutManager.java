@@ -1,12 +1,11 @@
 package dev.aternum.auction.config;
 
 import dev.aternum.auction.AternumAuctionPlugin;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -14,13 +13,15 @@ import java.util.Map;
 
 /**
  * Loads every gui layout from plugins/AternumAuction/guis.
- * Bundled layouts are copied on first start and can be edited freely afterwards.
+ * Bundled layouts are copied on first start. When a new plugin version adds
+ * a key or a button, only the missing entries are merged into the existing
+ * file, so server owners no longer lose their customisations on update.
  *
  * @author Fonisha (https://github.com/Fonisha)
  */
 public final class LayoutManager {
-    /** Bundled layout revision. Older copies are backed up and replaced. */
-    private static final int LAYOUT_VERSION = 17;
+    /** Bundled layout revision. */
+    private static final int LAYOUT_VERSION = 18;
     private static final List<String> DEFAULTS = Arrays.asList(
             "main-gui.yml", "my-items-gui.yml", "history-gui.yml", "expired-gui.yml",
             "categories-gui.yml", "confirm-gui.yml", "currency-gui.yml", "shulker-gui.yml",
@@ -47,15 +48,7 @@ public final class LayoutManager {
                 continue;
             }
             int installed = YamlConfiguration.loadConfiguration(file).getInt("layout-version", 0);
-            if (installed >= LAYOUT_VERSION) continue;
-            File backup = new File(folder, name.substring(0, name.length() - 4) + ".old.yml");
-            try {
-                Files.copy(file.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException exception) {
-                plugin.getLogger().warning("Could not back up " + name + ": " + exception.getMessage());
-            }
-            if (!file.delete()) plugin.getLogger().warning("Could not replace old layout " + name + ".");
-            saveBundled(name);
+            if (installed < LAYOUT_VERSION) mergeBundled(file, name);
         }
         File[] files = folder.listFiles();
         if (files == null) return;
@@ -75,6 +68,39 @@ public final class LayoutManager {
                     merged.apply(YamlConfiguration.loadConfiguration(ownFile));
                     layouts.put(layout.id(), merged);
                 }
+            }
+        }
+    }
+
+    /**
+     * Copies only missing keys from the bundled layout. Existing user values
+     * and custom buttons are left untouched.
+     */
+    private void mergeBundled(File file, String name) {
+        try {
+            java.io.InputStream stream = plugin.getResource("guis/" + name);
+            if (stream == null) return;
+            YamlConfiguration bundled = YamlConfiguration.loadConfiguration(new java.io.InputStreamReader(stream,
+                    java.nio.charset.StandardCharsets.UTF_8));
+            YamlConfiguration user = YamlConfiguration.loadConfiguration(file);
+            mergeSection(user, bundled, "");
+            user.set("layout-version", LAYOUT_VERSION);
+            user.save(file);
+        } catch (Exception exception) {
+            plugin.getLogger().warning("Could not merge default layout " + name + ": " + exception.getMessage());
+        }
+    }
+
+    private void mergeSection(ConfigurationSection target, ConfigurationSection defaults, String path) {
+        for (String key : defaults.getKeys(false)) {
+            String childPath = path.isEmpty() ? key : path + "." + key;
+            Object value = defaults.get(key);
+            if (value instanceof ConfigurationSection) {
+                ConfigurationSection targetChild = target.getConfigurationSection(childPath);
+                if (targetChild == null) targetChild = target.createSection(childPath);
+                mergeSection(targetChild, (ConfigurationSection) value, childPath);
+            } else if (!target.contains(childPath)) {
+                target.set(childPath, value);
             }
         }
     }

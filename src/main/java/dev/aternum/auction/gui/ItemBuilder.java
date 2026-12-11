@@ -61,7 +61,11 @@ public final class ItemBuilder {
     }
 
     public ItemBuilder modelData(int data) {
-        if (meta == null || data == 0) return this;
+        return modelData(data, true);
+    }
+
+    public ItemBuilder modelData(int data, boolean allowed) {
+        if (!allowed || meta == null || data == 0) return this;
         try {
             Method method = meta.getClass().getMethod("setCustomModelData", Integer.class);
             method.invoke(meta, data);

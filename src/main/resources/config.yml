@@ -1,12 +1,13 @@
-# AternumAuction 4.x
+# AternumAuction 1.x
 # Автор: https://github.com/Fonisha
 # Перезагрузка: /ah reload
 
-config-version: 1
+config-version: 2
 
-# Зарегистрируйте плагин на https://bstats.org/, чтобы получить его ID.
-# Оставьте 0, пока проект не зарегистрирован.
+# ID проекта на bStats. Оставьте значение по умолчанию, если используете
+# официальную сборку AternumAuction. Статистику можно отключить.
 bstats:
+  enabled: true
   plugin-id: 35506
 
 settings:
@@ -18,14 +19,21 @@ settings:
   min-price: 1.0
   max-price: 1000000000.0
   bid-step: 1.0
+  # Продлевать аукцион, если ставка сделана за N секунд до конца.
+  # 0 — выключено.
+  anti-snipe-seconds: 0
   tax-percent: 0.0
   allow-creative: false
   allow-bin: true
   allow-bidding: true
   prevent-own-purchase: true
+  # Запрещает выставлять второй экземпляр точно такого же предмета.
   prevent-duplicate-signatures: false
+  # Показывать экран подтверждения перед покупкой/ставкой.
   confirm-purchase: true
   history-limit: 500
+  # Сколько последних транзакций хранить в SQL-базе (0 — не ограничивать).
+  history-retention: 5000
   announce:
     enabled: true
     min-price: 1000.0
@@ -57,7 +65,7 @@ server:
   id: 'server-1'
   multi-server:
     enabled: false
-    # как часто подтягиваются вещи и выплаты, созданные другими серверами
+    # как часто подтягиваются лоты, предметы и выплаты, созданные другими серверами
     sync-interval-seconds: 20
     # показывать ли лоты с других серверов
     show-all-servers: false
@@ -66,6 +74,9 @@ storage:
   # yaml, sqlite или mysql
   type: yaml
   sqlite-file: data.db
+  # При недоступности MySQL продолжать работу на YAML? По умолчанию false:
+  # лучше остановиться, чем потерять данные или продать лот повторно.
+  fallback-to-yaml: false
   mysql:
     host: localhost
     port: 3306
@@ -73,6 +84,10 @@ storage:
     username: root
     password: ''
     use-ssl: false
+    # Нужно для MySQL 8 с caching_sha2_password и useSSL=false.
+    allow-public-key-retrieval: true
+    pool-size: 8
+    connection-timeout-ms: 5000
     # обязательно для мультисерверного режима
     table-prefix: 'aternum_'
 

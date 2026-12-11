@@ -58,7 +58,7 @@ public final class AternumExpansion extends PlaceholderExpansion {
         if ("sell_limit".equals(key) || "limit".equals(key)) {
             if (player.getPlayer() == null) return String.valueOf(plugin.getConfigManager().integer("settings.limits.default", 10));
             int limit = plugin.getConfigManager().limit(player.getPlayer(), plugin.getStorageManager().limitBonus(player.getUniqueId()));
-            return limit == Integer.MAX_VALUE ? "∞" : String.valueOf(limit);
+            return limit == Integer.MAX_VALUE ? "?" : String.valueOf(limit);
         }
         if ("sell_count".equals(key) || "active_player".equals(key)) {
             return String.valueOf(plugin.getAuctionManager().countVisible(player.getUniqueId()));

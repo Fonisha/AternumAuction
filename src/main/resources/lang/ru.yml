@@ -51,11 +51,50 @@ messages:
   history-empty: '&7История пуста.'
   limit-info: '&7Активных лотов: &f%used%&7/&f%limit%&7.'
   admin-limit-set: '&aЛимит игрока &f%player%&a: &e%limit%&a.'
+  admin-limit-offline: '&cТочный лимит можно задать только онлайн-игроку: офлайн неизвестны его права. Для офлайн используйте give/take/reset.'
+  price-changed: '&cЦена изменилась. Подтвердите новую сумму: &e%price%&c.'
+  storage-error: '&cХранилище временно недоступно. Операция не выполнена, попробуйте позже.'
+  announce-request: '&e%player% &7ищет &f%item% &7за &e%price%&7.'
   search-hint: '&eВведите запрос для поиска или &ccancel&e.'
   price-hint: '&eВведите цену в чат или &ccancel&e.'
   search-empty: '&7Ничего не найдено по запросу &f%query%&7.'
   preview-unavailable: '&7У этого предмета нет содержимого.'
   preview-blocked: '&cПросмотр содержимого запрещён.'
+  payout:
+    sale: 'Продажа %item%'
+    commission: 'Комиссия %item%'
+    request-sale: 'Продажа по запросу %item%'
+    request-refund: 'Возврат запроса %item%'
+    request-remainder: 'Возврат остатка запроса %item%'
+    request-cancelled: 'Возврат запроса %item%'
+    request-expired: 'Истёкший запрос %item%'
+    auction-end: 'Завершение аукциона %item%'
+    purchase-refund: 'Возврат покупки %item%'
+    bid-refund: 'Возврат ставки %item%'
+    outbid: 'Ставка перебита: %item%'
+    lot-removed: 'Лот снят: %item%'
+  discord:
+    listing: 'Новый лот'
+    request-created: 'Новый запрос на скупку'
+    purchase: 'Покупка'
+    request-fulfilled: 'Запрос выполнен'
+    bid: 'Новая ставка'
+    expired: 'Лот истёк'
+    removed: 'Лот снят'
+    admin-removed: 'Лот удалён администратором'
+  admin-help:
+    - '&#FF6A00&lAternumAuction &7— admin'
+    - '&e/ahadmin menu'
+    - '&e/ahadmin open <player>'
+    - '&e/ahadmin remove <uuid>'
+    - '&e/ahadmin purge <days>'
+    - '&e/ahadmin history <player>'
+    - '&e/ahadmin limit set|give|take|reset <player> [amount]'
+    - '&e/ahadmin convert [plugin]'
+    - '&e/ahadmin reload'
+  admin-convert-help:
+    - '&6&lAternumAuction &7— converters'
+    - '&7Usage: &f/ahadmin convert <plugin>'
   help:
     - '&#FF6A00&lAternumAuction &7v%version%'
     - '&e/ah &7— открыть аукцион'
@@ -67,6 +106,7 @@ messages:
     - '&e/ah history &7— история операций'
     - '&e/ah expired &7— забрать предметы и выплаты'
     - '&e/ah categories &7— разделы'
+    - '&e/ah search <запрос> &7— поиск по аукциону'
     - '&e/ah limit &7— текущий лимит лотов'
     - '&e/ah reload &7— перезагрузить плагин'
 
@@ -190,6 +230,25 @@ menu:
     action-request: 'продать по запросу'
     request-line: '&7Скупка: &a%price% &7за &f%amount% шт.'
     preview-line: '&eПКМ &8— &fпосмотреть содержимое шалкера'
+    sort-lore:
+      header: '&7Доступные типы сортировки:'
+      entry: '&7• &f%label%'
+      selected: '&6➜ &f%label%'
+      hint-next: '&eЛКМ &8— &fследующий тип'
+      hint-prev: '&eПКМ &8— &fпредыдущий тип'
+    type-lore:
+      header: '&7Доступные типы аукциона:'
+      entry: '&7• &f%label%'
+      selected: '&6➜ &f%label%'
+      hint-next: '&eЛКМ &8— &fследующий тип'
+      hint-prev: '&eПКМ &8— &fпредыдущий тип'
+    category-lore:
+      header: '&7Доступные категории:'
+      all: 'Все категории'
+      entry: '&7• &f%label%'
+      selected: '&6➜ &f%label%'
+      hint-next: '&eЛКМ &8— &fследующая категория'
+      hint-prev: '&eПКМ &8— &fоткрыть все разделы'
     mode-bin:
       name: '&a&lОбычный аукцион'
       lore: '&7Продажа предметов с фиксированной ценой||&eНажмите, чтобы открыть'
@@ -204,7 +263,7 @@ menu:
       selected-lore: '&aТекущий раздел'
     category-switch:
       name: '&d&lКатегория: &f%category%'
-      lore: '&7ЛКМ &8— &fследующая категория||&7ПКМ &8— &fпредыдущая категория||&8Категории переключаются прямо в этом меню'
+      lore: '&7ЛКМ &8— &fследующая категория||&7ПКМ &8— &fоткрыть все разделы||&8Категории переключаются прямо в этом меню'
     auction-type:
       name: '&b&lТип аукциона: &f%filter%'
       lore: '&7ЛКМ &8— &fследующий тип||&7ПКМ &8— &fпредыдущий тип||&8Обычная продажа, ставки и запросы на скупку'
@@ -276,6 +335,7 @@ menu:
     payouts:
       name: '&e&lОжидающие выплаты'
       line: '&7%description% &8— &e%amount%'
+      empty: '&7Нет ожидающих выплат'
     empty:
       name: '&8&l· &7&lЗДЕСЬ ПУСТО &8&l·'
       lore:

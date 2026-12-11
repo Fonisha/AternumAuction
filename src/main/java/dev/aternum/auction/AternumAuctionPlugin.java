@@ -1,6 +1,7 @@
 package dev.aternum.auction;
 
 import dev.aternum.auction.api.AuctionAPI;
+import dev.aternum.auction.api.event.AuctionOpenEvent;
 import dev.aternum.auction.api.placeholder.AternumExpansion;
 import dev.aternum.auction.command.AuctionAdminCommand;
 import dev.aternum.auction.command.AuctionCommand;
@@ -25,6 +26,7 @@ import dev.aternum.auction.service.DiscordService;
 import dev.aternum.auction.service.SyncService;
 import dev.aternum.auction.storage.StorageManager;
 import dev.aternum.auction.util.Scheduler;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.event.Listener;
@@ -77,7 +79,13 @@ public final class AternumAuctionPlugin extends JavaPlugin implements AuctionAPI
         discordService = new DiscordService(this);
         scriptManager = new ScriptManager(this, currencyRegistry, messages);
         storageManager = new StorageManager(this);
-        storageManager.init();
+        try {
+            storageManager.init();
+        } catch (RuntimeException exception) {
+            getLogger().severe("AternumAuction disabled: " + exception.getMessage());
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
         auctionManager = new AuctionManager(this, configManager, messages, categoryManager, blacklistManager,
                 currencyRegistry, storageManager, discordService);
         auctionManager.load();
@@ -121,13 +129,14 @@ public final class AternumAuctionPlugin extends JavaPlugin implements AuctionAPI
         getLogger().info(line);
         getLogger().info("              Version: " + getDescription().getVersion());
         getLogger().info("              Active lots: " + auctionManager.activeCount());
-        getLogger().info("              You are running the latest version!");
+        getLogger().info("              Compatible with Minecraft 1.13-1.21");
         getLogger().info("              Developed by Fonisha.");
         getLogger().info(line);
         getLogger().info("");
     }
 
     private void registerMetrics() {
+        if (!getConfig().getBoolean("bstats.enabled", true)) return;
         int pluginId = getConfig().getInt("bstats.plugin-id", 0);
         if (pluginId <= 0) {
             // Existing installations keep their old config when saveDefaultConfig
@@ -176,6 +185,7 @@ public final class AternumAuctionPlugin extends JavaPlugin implements AuctionAPI
     }
 
     public void reloadPlugin() {
+        if (syncService != null) syncService.stop();
         configManager.reload();
         messages.reload();
         categoryManager.load();
@@ -183,10 +193,17 @@ public final class AternumAuctionPlugin extends JavaPlugin implements AuctionAPI
         currencyRegistry.reload();
         scriptManager.reload();
         auctionManager.reload();
+        if (storageManager != null && !storageManager.healthy()) {
+            getLogger().warning("Storage health check failed after /ah reload. Check the database connection.");
+        }
+        if (syncService != null) syncService.start();
     }
 
     public void openMenu(Player player, MenuType type, MenuContext context) {
         context.type = type;
+        if (type == MenuType.MAIN) {
+            Bukkit.getPluginManager().callEvent(new AuctionOpenEvent(player));
+        }
         new LayoutGui(this, context).open(player);
     }
 

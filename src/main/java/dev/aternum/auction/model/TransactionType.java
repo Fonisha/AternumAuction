@@ -10,5 +10,6 @@ public enum TransactionType {
     EXPIRE,
     CLAIM,
     PAYOUT,
+    REMOVE,
     ADMIN_REMOVE
 }

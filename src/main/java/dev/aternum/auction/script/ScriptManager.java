@@ -67,6 +67,8 @@ public final class ScriptManager {
     /** Builds the standard variable set available in every script. */
     public ScriptContext context(AuctionItem auction, Player actor, double price) {
         ScriptContext context = new ScriptContext().time();
+        double total = price;
+        int amount = 1;
         if (auction != null) {
             context.put("auction_id", auction.id());
             context.put("seller", auction.sellerName());
@@ -81,23 +83,30 @@ public final class ScriptManager {
             context.put("list_price", auction.price());
             context.put("current_price", auction.currentPrice());
             context.put("top_bid", auction.topBid());
-            context.put("total", price);
             ItemStack item = auction.item();
             context.item(item);
-            if (item != null) context.put("total", price * item.getAmount());
+            if (item != null && item.getAmount() > 0) amount = item.getAmount();
         } else {
             context.put("price", price);
-            context.put("total", price);
             context.item(null);
+            if (actor != null) {
+                context.put("seller", actor.getName());
+                context.put("seller_uuid", actor.getUniqueId());
+            }
         }
+        context.put("total", total);
+        context.put("unit_price", amount <= 0 ? total : total / amount);
+        context.put("amount", amount);
         if (actor != null) {
             context.put("player", actor);
-            context.put("buyer", actor);
-            context.put("bidder", actor);
-            context.put("winner", actor);
             context.put("actor", actor);
             context.put("player_uuid", actor.getUniqueId());
             context.recipient(actor);
+            if (auction != null) {
+                context.put("buyer", actor);
+                context.put("bidder", actor);
+                context.put("winner", actor);
+            }
         }
         context.put("currency_name", auction == null ? "" : currencies.displayName(auction.currency()));
         return context;

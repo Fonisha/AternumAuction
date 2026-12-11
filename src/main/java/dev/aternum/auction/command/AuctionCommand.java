@@ -99,7 +99,11 @@ public final class AuctionCommand implements CommandExecutor, TabCompleter {
                 return true;
             case "categories":
                 if (!hasUse(player)) return denied(player);
-                plugin.openMenu(player, MenuType.MAIN, MenuContext.main(player, AuctionFilter.type(AuctionType.BIN), sort(player), 0));
+                plugin.openMenu(player, MenuType.CATEGORIES, new MenuContext(MenuType.CATEGORIES, player));
+                return true;
+            case "search":
+                if (!hasUse(player)) return denied(player);
+                search(player, args);
                 return true;
             case "limit":
                 if (!hasUse(player)) return denied(player);
@@ -154,7 +158,7 @@ public final class AuctionCommand implements CommandExecutor, TabCompleter {
             plugin.getMessages().send(player, "no-permission");
             return;
         }
-        ItemStack hand = player.getItemInHand();
+        ItemStack hand = player.getInventory().getItemInMainHand();
         if (hand == null || hand.getType() == Material.AIR) {
             plugin.getMessages().send(player, "no-item");
             return;
@@ -218,7 +222,37 @@ public final class AuctionCommand implements CommandExecutor, TabCompleter {
                 MenuContext.main(player, AuctionFilter.seller(target.getUniqueId()), sort(player), 0));
     }
 
+    private void search(Player player, String[] args) {
+        if (args.length < 2) {
+            plugin.getInputManager().request(player, plugin.getMessages().get("search-hint"), value -> {
+                if (value == null) return;
+                runSearch(player, value);
+            });
+            return;
+        }
+        StringBuilder query = new StringBuilder();
+        for (int index = 1; index < args.length; index++) {
+            if (query.length() > 0) query.append(' ');
+            query.append(args[index]);
+        }
+        runSearch(player, query.toString());
+    }
+
+    private void runSearch(Player player, String query) {
+        int minimum = plugin.getConfigManager().integer("settings.search.min-length", 2);
+        if (query == null || query.trim().length() < minimum) {
+            plugin.getMessages().send(player, "search-empty", values("query", query == null ? "" : query));
+            return;
+        }
+        plugin.openMenu(player, MenuType.MAIN,
+                MenuContext.main(player, AuctionFilter.search(query.trim(), plugin.getConfigManager()), sort(player), 0));
+    }
+
     private void currency(Player player, String[] args) {
+        if (!player.hasPermission("aternumauction.currency.select")) {
+            plugin.getMessages().send(player, "no-permission");
+            return;
+        }
         if (args.length < 2) {
             plugin.getMessages().send(player, "currency-selected", values("currency",
                     plugin.getCurrencyRegistry().displayName(plugin.getPlayerSettings().currency(player.getUniqueId(),
@@ -228,6 +262,15 @@ public final class AuctionCommand implements CommandExecutor, TabCompleter {
         Currency currency = plugin.getCurrencyRegistry().get(args[1]);
         if (currency == null) {
             plugin.getMessages().send(player, "currency-not-found");
+            return;
+        }
+        if (!currency.available()) {
+            plugin.getMessages().send(player, "no-economy", values("currency", currency.id()));
+            return;
+        }
+        if (currency.permission() != null && !currency.permission().isEmpty()
+                && !player.hasPermission(currency.permission())) {
+            plugin.getMessages().send(player, "no-permission");
             return;
         }
         plugin.getPlayerSettings().setCurrency(player.getUniqueId(), currency.id());
@@ -251,7 +294,7 @@ public final class AuctionCommand implements CommandExecutor, TabCompleter {
         if (args.length == 1) {
             List<String> values = new ArrayList<>(Arrays.asList(
                     "open", "sell", "buy", "bid", "view", "mine", "expired", "history",
-                    "categories", "limit", "currency", "help", "version", "reload", "admin"));
+                    "categories", "search", "limit", "currency", "help", "version", "reload", "admin"));
             return filter(values, args[0]);
         }
         if (args.length == 2 && "currency".equalsIgnoreCase(args[0])) {

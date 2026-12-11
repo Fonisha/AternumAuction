@@ -135,6 +135,16 @@ public final class CurrencyRegistry {
         return currency != null && currency.available() && currency.provider().deposit(player, amount);
     }
 
+    public double balance(String id, OfflinePlayer player) {
+        Currency currency = get(id);
+        if (currency == null || !currency.available()) return 0;
+        try {
+            return currency.provider().balance(player);
+        } catch (Throwable throwable) {
+            return 0;
+        }
+    }
+
     public boolean supportsOffline(String id) {
         Currency currency = get(id);
         return currency != null && currency.provider() != null && currency.provider().supportsOffline();

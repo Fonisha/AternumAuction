@@ -65,6 +65,15 @@ public final class PlayerPointsProvider implements EconomyProvider {
     }
 
     @Override
+    public double balance(OfflinePlayer player) {
+        try {
+            return ((Number) getPoints.invoke(api, player.getUniqueId())).doubleValue();
+        } catch (Throwable throwable) {
+            return 0;
+        }
+    }
+
+    @Override
     public String format(double amount) {
         return (int) amount + " points";
     }

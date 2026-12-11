@@ -17,6 +17,7 @@ public final class VaultProvider implements EconomyProvider {
     private Method has;
     private Method withdraw;
     private Method deposit;
+    private Method balance;
     private Method format;
 
     public boolean hook() {
@@ -28,6 +29,7 @@ public final class VaultProvider implements EconomyProvider {
             has = type.getMethod("has", OfflinePlayer.class, double.class);
             withdraw = find(type, "withdrawPlayer", OfflinePlayer.class);
             deposit = find(type, "depositPlayer", OfflinePlayer.class);
+            balance = findSingle(type, "getBalance", OfflinePlayer.class);
             format = type.getMethod("format", double.class);
             return true;
         } catch (Throwable throwable) {
@@ -39,6 +41,14 @@ public final class VaultProvider implements EconomyProvider {
     private static Method find(Class<?> type, String name, Class<?> playerType) {
         try {
             return type.getMethod(name, playerType, double.class);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Method findSingle(Class<?> type, String name, Class<?> argument) {
+        try {
+            return type.getMethod(name, argument);
         } catch (Throwable ignored) {
             return null;
         }
@@ -92,6 +102,17 @@ public final class VaultProvider implements EconomyProvider {
             return value instanceof Boolean && (Boolean) value;
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    @Override
+    public double balance(OfflinePlayer player) {
+        if (balance == null) return 0;
+        try {
+            Object value = balance.invoke(provider, player);
+            return value instanceof Number ? ((Number) value).doubleValue() : 0;
+        } catch (Throwable throwable) {
+            return 0;
         }
     }
 

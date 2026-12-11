@@ -33,6 +33,11 @@ public final class ExperienceProvider implements EconomyProvider {
     }
 
     @Override
+    public double balance(OfflinePlayer player) {
+        return player instanceof Player ? ((Player) player).getTotalExperience() : 0;
+    }
+
+    @Override
     public String format(double amount) {
         return (int) amount + " xp";
     }

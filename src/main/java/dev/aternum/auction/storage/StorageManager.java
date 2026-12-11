@@ -19,7 +19,10 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Single-threaded persistence queue. Reads happen on load / sync, writes are queued.
+ * Persistence facade. Critical operations (reservation, claim/payout pickup,
+ * listing creation and bid updates) are executed synchronously so a crash or
+ * a database error cannot silently lose money or items. Non-critical writes
+ * such as history are queued on a single writer thread.
  *
  * @author Fonisha (https://github.com/Fonisha)
  */
@@ -34,23 +37,30 @@ public final class StorageManager {
     }
 
     public void init() {
-        storage = create();
         try {
+            storage = create();
             storage.init();
+            if (!storage.healthy()) throw new IllegalStateException("Storage health check failed");
         } catch (Exception exception) {
-            plugin.getLogger().warning("Storage initialization failed: " + exception.getMessage());
-            plugin.getLogger().warning("Falling back to YAML storage.");
+            plugin.getLogger().severe("Storage initialization failed: " + exception.getMessage());
+            if (!plugin.getConfig().getBoolean("storage.fallback-to-yaml", false)) {
+                closeQuietly();
+                throw new IllegalStateException("Configured storage is unavailable. "
+                        + "Fix the database or enable storage.fallback-to-yaml explicitly.", exception);
+            }
+            plugin.getLogger().warning("Falling back to YAML storage because storage.fallback-to-yaml is enabled.");
+            closeQuietly();
             storage = new YamlStorage(plugin, new File(plugin.getDataFolder(), "data.yml"));
             try {
                 storage.init();
-            } catch (Exception ignored) {
+            } catch (Exception fallbackFailure) {
+                closeQuietly();
+                throw new IllegalStateException("YAML fallback also failed", fallbackFailure);
             }
         }
-        try {
-            limitCache.putAll(storage.loadLimits());
-        } catch (Exception exception) {
-            plugin.getLogger().warning("Could not load limit bonuses: " + exception.getMessage());
-        }
+        Map<UUID, Integer> limits = storage.loadLimits();
+        if (limits != null) limitCache.putAll(limits);
+        else plugin.getLogger().warning("Could not load limit bonuses; using empty cache until the next reload.");
         writer = Executors.newSingleThreadExecutor(new ThreadFactory() {
             @Override
             public Thread newThread(Runnable runnable) {
@@ -59,6 +69,15 @@ public final class StorageManager {
                 return thread;
             }
         });
+    }
+
+    private void closeQuietly() {
+        if (storage != null) {
+            try {
+                storage.close();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private Storage create() {
@@ -70,6 +89,10 @@ public final class StorageManager {
 
     public Storage backend() {
         return storage;
+    }
+
+    public boolean healthy() {
+        return storage != null && storage.healthy();
     }
 
     public List<AuctionItem> loadAuctions() {
@@ -103,11 +126,19 @@ public final class StorageManager {
         int safe = Math.max(0, bonus);
         if (safe == 0) limitCache.remove(player);
         else limitCache.put(player, safe);
-        final UUID target = player;
-        final int value = safe;
         submit(new Runnable() {
-            @Override public void run() { storage.setLimitBonus(target, value); }
+            @Override public void run() { storage.setLimitBonus(player, safe); }
         });
+    }
+
+    /** Synchronous insert. Returns false if the lot could not be persisted. */
+    public boolean createAuction(AuctionItem auction) {
+        return storage.createAuction(auction);
+    }
+
+    /** Synchronous optimistic update. Returns false on a revision conflict. */
+    public boolean updateAuction(AuctionItem auction) {
+        return storage.updateAuction(auction);
     }
 
     public void saveAuction(AuctionItem auction) {
@@ -126,21 +157,15 @@ public final class StorageManager {
 
     /**
      * Removes the row synchronously so two servers can never sell the same lot.
+     * The revision check prevents a stale server from selling a lot after a
+     * newer bid was stored by another server.
      */
+    public boolean reserveAuction(UUID id, long revision) {
+        return storage.reserveAuction(id, revision);
+    }
+
     public boolean reserveAuction(UUID id) {
-        if (storage == null) return false;
-        if (writer == null || writer.isShutdown()) return storage.reserveAuction(id);
-        try {
-            final UUID target = id;
-            return writer.submit(new java.util.concurrent.Callable<Boolean>() {
-                @Override
-                public Boolean call() {
-                    return storage.reserveAuction(target);
-                }
-            }).get(8, TimeUnit.SECONDS);
-        } catch (Exception exception) {
-            return false;
-        }
+        return storage.reserveAuction(id);
     }
 
     public void saveClaims(UUID owner, List<ItemStack> items) {
@@ -151,18 +176,24 @@ public final class StorageManager {
         });
     }
 
+    public boolean addClaim(UUID owner, ItemStack item) {
+        return storage.addClaim(owner, item);
+    }
+
+    public List<ItemStack> takeClaims(UUID owner) {
+        return storage.takeClaims(owner);
+    }
+
     public void savePayout(Payout payout) {
-        final Payout copy = payout;
-        submit(new Runnable() {
-            @Override public void run() { storage.savePayout(copy); }
-        });
+        storage.savePayout(payout);
     }
 
     public void deletePayout(Payout payout) {
-        final Payout copy = payout;
-        submit(new Runnable() {
-            @Override public void run() { storage.deletePayout(copy); }
-        });
+        storage.deletePayout(payout);
+    }
+
+    public List<Payout> takePayouts(UUID owner) {
+        return storage.takePayouts(owner);
     }
 
     public void addTransaction(Transaction transaction) {
@@ -172,8 +203,30 @@ public final class StorageManager {
         });
     }
 
+    public void updateAuctionViews(UUID id, int views) {
+        final UUID target = id;
+        final int value = views;
+        submit(new Runnable() {
+            @Override public void run() { storage.updateAuctionViews(target, value); }
+        });
+    }
+
+    public void pruneTransactions(int keep) {
+        final int value = keep;
+        submit(new Runnable() {
+            @Override public void run() { storage.pruneTransactions(value); }
+        });
+    }
+
     private void submit(Runnable task) {
-        if (writer == null || writer.isShutdown()) return;
+        if (writer == null || writer.isShutdown()) {
+            try {
+                task.run();
+            } catch (Throwable throwable) {
+                plugin.getLogger().warning("Storage task failed: " + throwable.getMessage());
+            }
+            return;
+        }
         writer.submit(task);
     }
 
@@ -182,7 +235,7 @@ public final class StorageManager {
         try {
             writer.submit(new Runnable() {
                 @Override public void run() { }
-            }).get(5, TimeUnit.SECONDS);
+            }).get(8, TimeUnit.SECONDS);
         } catch (Exception ignored) {
         }
     }
@@ -196,6 +249,7 @@ public final class StorageManager {
                 Thread.currentThread().interrupt();
             }
         }
-        if (storage != null) storage.close();
+        closeQuietly();
+        storage = null;
     }
 }

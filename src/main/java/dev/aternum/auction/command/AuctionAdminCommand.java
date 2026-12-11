@@ -172,6 +172,10 @@ public final class AuctionAdminCommand implements CommandExecutor, TabCompleter 
         }
         OfflinePlayer target = Bukkit.getOfflinePlayer(args[2]);
         int amount = args.length > 3 ? parseInt(args[3], 0) : 0;
+        if ("set".equals(action) && target.getPlayer() == null) {
+            plugin.getMessages().send(sender, "admin-limit-offline");
+            return;
+        }
         int base = target.getPlayer() == null ? plugin.getConfigManager().integer("settings.limits.default", 10)
                 : plugin.getConfigManager().limit(target.getPlayer(), 0);
         int current = plugin.getStorageManager().limitBonus(target.getUniqueId());
@@ -198,11 +202,12 @@ public final class AuctionAdminCommand implements CommandExecutor, TabCompleter 
 
     private void convert(CommandSender sender, String[] args) {
         if (args.length < 2) {
-            sender.sendMessage(Text.color("&6&lAternumAuction &7— converters"));
+            for (String line : plugin.getMessages().list("admin-convert-help")) {
+                sender.sendMessage(Text.color(line));
+            }
             for (String name : plugin.getConverterService().available()) {
                 sender.sendMessage(Text.color("&e• &f" + name));
             }
-            sender.sendMessage(Text.color("&7Usage: &f/ahadmin convert <plugin>"));
             return;
         }
         String name = args[1];
@@ -215,15 +220,9 @@ public final class AuctionAdminCommand implements CommandExecutor, TabCompleter 
     }
 
     private void help(CommandSender sender) {
-        sender.sendMessage(Text.color("&6&lAternumAuction &7— admin"));
-        sender.sendMessage(Text.color("&e/ahadmin menu"));
-        sender.sendMessage(Text.color("&e/ahadmin open <player>"));
-        sender.sendMessage(Text.color("&e/ahadmin remove <uuid>"));
-        sender.sendMessage(Text.color("&e/ahadmin purge <days>"));
-        sender.sendMessage(Text.color("&e/ahadmin history <player>"));
-        sender.sendMessage(Text.color("&e/ahadmin limit set|give|take|reset <player> [amount]"));
-        sender.sendMessage(Text.color("&e/ahadmin convert [plugin]"));
-        sender.sendMessage(Text.color("&e/ahadmin reload"));
+        for (String line : plugin.getMessages().list("admin-help")) {
+            sender.sendMessage(Text.color(line));
+        }
     }
 
     private static int parseInt(String value, int fallback) {

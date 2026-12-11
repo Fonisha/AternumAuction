@@ -96,6 +96,17 @@ public final class CoinsEngineProvider implements EconomyProvider {
     }
 
     @Override
+    public double balance(OfflinePlayer player) {
+        Object subject = subject(player);
+        if (subject == null) return 0;
+        try {
+            return ((Number) getBalance.invoke(api, subject, currencyId)).doubleValue();
+        } catch (Throwable throwable) {
+            return 0;
+        }
+    }
+
+    @Override
     public String format(double amount) {
         return String.format("%,.2f %s", amount, currencyId);
     }

@@ -27,6 +27,13 @@ public final class MenuUtil {
 
     public static String capitalize(String value) {
         if (value == null || value.isEmpty()) return "";
-        return value.substring(0, 1).toUpperCase() + value.substring(1).toLowerCase();
+        String[] parts = value.toLowerCase().replace('_', ' ').split(" ");
+        StringBuilder result = new StringBuilder();
+        for (String part : parts) {
+            if (part.isEmpty()) continue;
+            if (result.length() > 0) result.append(' ');
+            result.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+        }
+        return result.toString();
     }
 }

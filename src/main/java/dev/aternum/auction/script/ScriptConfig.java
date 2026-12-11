@@ -9,10 +9,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -43,6 +45,12 @@ public final class ScriptConfig {
         scripts.clear();
         hooks.clear();
 
+        File folder = new File(plugin.getDataFolder(), "scripts");
+        if (!folder.exists() && !folder.mkdirs()) {
+            plugin.getLogger().warning("Could not create scripts folder.");
+        }
+        saveExamples(folder);
+
         File file = new File(plugin.getDataFolder(), "scripts.yml");
         if (!file.exists()) {
             try {
@@ -70,17 +78,17 @@ public final class ScriptConfig {
             }
         }
 
+        Set<String> loaded = new HashSet<String>();
         readScripts(root);
         readHooks(root);
 
         List<String> imports = settings == null ? Collections.<String>emptyList()
                 : settings.getStringList("imports");
         for (String name : imports) {
-            loadFile(new File(plugin.getDataFolder(), "scripts" + File.separator + normalize(name)));
+            loadFile(new File(folder, normalize(name)), loaded);
         }
 
         if (loadFolder) {
-            File folder = new File(plugin.getDataFolder(), "scripts");
             File[] files = folder.listFiles();
             if (files != null) {
                 Arrays.sort(files);
@@ -88,9 +96,19 @@ public final class ScriptConfig {
                     String name = child.getName();
                     if (!child.isFile() || !name.toLowerCase(Locale.ENGLISH).endsWith(".yml")) continue;
                     if (name.startsWith("disabled-") || name.startsWith("_")) continue;
-                    loadFile(child);
+                    loadFile(child, loaded);
                 }
             }
+        }
+    }
+
+    private void saveExamples(File folder) {
+        File examples = new File(folder, "examples.yml");
+        if (examples.exists()) return;
+        try {
+            plugin.saveResource("scripts/examples.yml", false);
+        } catch (Throwable throwable) {
+            plugin.getLogger().warning("Could not save scripts/examples.yml: " + throwable.getMessage());
         }
     }
 
@@ -99,8 +117,15 @@ public final class ScriptConfig {
         return value.toLowerCase(Locale.ENGLISH).endsWith(".yml") ? value : value + ".yml";
     }
 
-    private void loadFile(File file) {
+    private void loadFile(File file, Set<String> loaded) {
         if (file == null || !file.exists()) return;
+        String canonical;
+        try {
+            canonical = file.getCanonicalPath();
+        } catch (Exception exception) {
+            canonical = file.getAbsolutePath();
+        }
+        if (!loaded.add(canonical)) return;
         try {
             YamlConfiguration data = YamlConfiguration.loadConfiguration(file);
             readScripts(data);
@@ -134,7 +159,9 @@ public final class ScriptConfig {
                 names = new ArrayList<String>();
                 hooks.put(hook, names);
             }
-            names.addAll(section.getStringList(key));
+            for (String name : section.getStringList(key)) {
+                if (!names.contains(name)) names.add(name);
+            }
         }
     }
 

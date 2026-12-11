@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.1-ff6a00?style=for-the-badge">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.1.0-ff6a00?style=for-the-badge">
   <img alt="Minecraft" src="https://img.shields.io/badge/Minecraft-1.13--1.21-3fb950?style=for-the-badge">
   <img alt="Java" src="https://img.shields.io/badge/Java-8%2B-f0b400?style=for-the-badge">
   <img alt="Folia" src="https://img.shields.io/badge/Folia-yes-8957e5?style=for-the-badge">
@@ -108,7 +108,7 @@ hooks:
     - commission_10_percent
 ```
 
-После изменений выполните `/ah reload`. Скрипты могут считать комиссию от общей суммы покупки, учитывать предмет, модель, валюту, дату и час, отменять операцию, отправлять сообщения и писать в консоль. Переменные: `%price%`, `%total%`, `%amount%`, `%item%`, `%material%`, `%model%`, `%currency%`, `%type%`, `%seller%`, `%buyer%`, `%auction_id%`, `%hour%`, `%date%` и другие. Выражения поддерживают `+ - * / %`, сравнения, логику и функции (`min`, `max`, `round`, `contains`, `if` и др.). Скрипты не имеют доступа к Java API, файлам и сети.
+После изменений выполните `/ah reload`. Скрипты могут считать комиссию от общей суммы покупки, учитывать предмет, модель, валюту, дату и час, отменять операцию, отправлять сообщения и писать в консоль. Переменные: `%price%`, `%total%`, `%unit_price%`, `%amount%`, `%item%`, `%material%`, `%model%`, `%currency%`, `%type%`, `%seller%`, `%buyer%`, `%auction_id%`, `%hour%`, `%date%` и другие. Выражения поддерживают `+ - * / %`, сравнения, логику и функции (`min`, `max`, `round`, `contains`, `if` и др.). Скрипты не имеют доступа к Java API, файлам и сети.
 
 ### Скриншоты интерфейса
 
@@ -143,7 +143,7 @@ admin-gui.yml         админ-меню
 - начало сетки лотов (`content-start`) и центрирование коротких страниц (`center-content`);
 - слоты, материал, количество, название и lore кнопок;
 - свечение, кастомная модель и головы-кнопки: `texture` (base64) или `head` (ник игрока);
-- действия: `[MENU]`, `[PAGE]`, `[SORT]`, `[CLAIM]`, `[BUY]`, `[BID]`, `[PURGE]`, `[RELOAD]`, `[REFRESH]`, `[CMD]`, `[PLAYER]`, `[SOUND]`, `[MESSAGE]`, `[CLOSE]`, `[BACK]`;
+- действия: `[MENU]`, `[PAGE]`, `[SORT]`, `[MODE]`, `[CATEGORY]`, `[SEARCH]`, `[CLAIM]`, `[BUY]`, `[BID]`, `[REMOVE]`, `[PURGE]`, `[RELOAD]`, `[REFRESH]`, `[CMD]`, `[PLAYER]`, `[SOUND]`, `[MESSAGE]`, `[CLOSE]`, `[BACK]`;
 - условия показа, например `conditions: ['%empty% == yes']` для заглушки пустого аукциона;
 - наследование (`inherit: main-gui`), чтобы не дублировать кнопки.
 
@@ -204,7 +204,8 @@ server:
 | `/ah mine` | мои лоты |
 | `/ah history` | история |
 | `/ah expired` | забрать предметы и выплаты |
-| `/ah categories` | открыть аукцион с переключателями категорий |
+| `/ah categories` | открыть меню разделов |
+| `/ah search <запрос>` | поиск по названию, материалу, lore и продавцу |
 | `/ah limit` | текущий лимит |
 | `/ah currency [id]` | выбрать валюту |
 | `/ah reload` | перезагрузить плагин |
@@ -274,7 +275,7 @@ aternumauction.limit.100
 
 1. Java 8+ и Spigot/Paper/Folia.
 2. Vault и любая экономика (не обязательно, если используете опыт или предметы).
-3. Положите `AternumAuction-1.0.1.jar` в `plugins/`.
+3. Положите `AternumAuction-1.1.0.jar` в `plugins/`.
 4. Запустите сервер.
 5. Настройте `config.yml`, `categories.yml`, `lang/*.yml` и `guis/*.yml`.
 6. Перезагрузите: `/ah reload`.
@@ -295,29 +296,42 @@ settings:
   bid-step: 1.0
   tax-percent: 0.0
   prevent-own-purchase: true
-   prevent-duplicate-signatures: false
+  prevent-duplicate-signatures: false
+  confirm-purchase: true
+  history-limit: 500
+  history-retention: 5000
+  anti-snipe-seconds: 0
 
 server:
   id: 'server-1'
   multi-server:
     enabled: false
+    sync-interval-seconds: 20
     show-all-servers: false
 
 storage:
   type: yaml              # yaml / sqlite / mysql
   sqlite-file: data.db
+  fallback-to-yaml: false
   mysql:
     host: localhost
     port: 3306
     database: aternum_auction
     username: root
     password: ''
+    use-ssl: false
+    allow-public-key-retrieval: true
+    pool-size: 8
     table-prefix: 'aternum_'
 
 currencies:
   default: vault
   remember-selection: true
   selection-gui: true
+
+bstats:
+  enabled: true
+  plugin-id: 35506
 ```
 
 Полный список — в `config.yml`, там же комментарии.
@@ -338,7 +352,7 @@ currencies:
 mvn clean package
 ```
 
-Готовый файл: `target/AternumAuction-1.0.1.jar`.
+Готовый файл: `target/AternumAuction-1.1.0.jar`.
 
 Проект компилируется под Java 8 и `spigot-api 1.13.2`, поэтому запускается и на старых, и на новых ядрах. SQLite и MySQL-драйверы уже внутри JAR.
 
@@ -351,8 +365,10 @@ mvn clean package
 ```text
 AuctionPreSellEvent
 AuctionPostSellEvent
+AuctionPostRequestEvent
 AuctionPrePurchaseEvent
 AuctionPostPurchaseEvent
+AuctionRequestFulfilledEvent
 AuctionBidEvent
 AuctionExpireEvent
 AuctionClaimEvent
@@ -366,7 +382,7 @@ AuctionOpenEvent
 
 ## Проверка безопасности
 
-В коде нет удалённых выключателей, скрытых запросов и выдачи прав. Единственное внешнее соединение — настраиваемый Discord-вебхук. Предметы сериализуются через Bukkit Object Streams, продажа подтверждается атомарно, деньги списываются после проверки инвентаря.
+В коде нет удалённых выключателей, скрытых запросов и выдачи прав. Внешние соединения: настраиваемый Discord-вебхук и анонимная статистика bStats (отключается через `bstats.enabled: false`). Предметы сериализуются через Bukkit Object Streams, продажа подтверждается атомарно с проверкой revision, деньги списываются после проверки инвентаря, а claims и payouts забираются из базы транзакционно.
 
 ---
 
@@ -376,7 +392,7 @@ AternumAuction is a configurable auction house for Bukkit, Spigot, Paper and Fol
 
 Highlights: BIN and bidding lots, automatic refunds, offline payouts, shulker preview, multi-server MySQL mode, converters, Discord webhooks, PlaceholderAPI and Folia scheduling.
 
-Build with `mvn clean package`. The release jar is `AternumAuction-1.0.1.jar`.
+Build with `mvn clean package`. The release jar is `AternumAuction-1.1.0.jar`.
 
 ---
 

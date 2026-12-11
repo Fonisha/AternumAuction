@@ -51,11 +51,50 @@ messages:
   history-empty: '&7History is empty.'
   limit-info: '&7Active lots: &f%used%&7/&f%limit%&7.'
   admin-limit-set: '&aLimit of &f%player%&a set to &e%limit%&a.'
+  admin-limit-offline: '&cAn exact limit can only be set for an online player: offline permissions are unknown. Use give/take/reset for offline players.'
+  price-changed: '&cThe price changed. Confirm the new amount: &e%price%&c.'
+  storage-error: '&cStorage is temporarily unavailable. The operation was not performed; try again later.'
+  announce-request: '&e%player% &7wants &f%item% &7for &e%price%&7.'
   search-hint: '&eType your search query or &ccancel&e.'
   price-hint: '&eType the price in chat or &ccancel&e.'
   search-empty: '&7Nothing found for &f%query%&7.'
   preview-unavailable: '&7This item has no contents.'
   preview-blocked: '&cPreviewing this container is disabled.'
+  payout:
+    sale: 'Sale of %item%'
+    commission: 'Commission on %item%'
+    request-sale: 'Buy request sale: %item%'
+    request-refund: 'Buy request refund: %item%'
+    request-remainder: 'Buy request remainder refund: %item%'
+    request-cancelled: 'Buy request cancelled: %item%'
+    request-expired: 'Expired buy request: %item%'
+    auction-end: 'Auction finished: %item%'
+    purchase-refund: 'Purchase refund: %item%'
+    bid-refund: 'Bid refund: %item%'
+    outbid: 'Outbid: %item%'
+    lot-removed: 'Lot removed: %item%'
+  discord:
+    listing: 'New listing'
+    request-created: 'New buy request'
+    purchase: 'Purchase'
+    request-fulfilled: 'Buy request fulfilled'
+    bid: 'New bid'
+    expired: 'Lot expired'
+    removed: 'Lot removed'
+    admin-removed: 'Lot removed by an administrator'
+  admin-help:
+    - '&#FF6A00&lAternumAuction &7— admin'
+    - '&e/ahadmin menu'
+    - '&e/ahadmin open <player>'
+    - '&e/ahadmin remove <uuid>'
+    - '&e/ahadmin purge <days>'
+    - '&e/ahadmin history <player>'
+    - '&e/ahadmin limit set|give|take|reset <player> [amount]'
+    - '&e/ahadmin convert [plugin]'
+    - '&e/ahadmin reload'
+  admin-convert-help:
+    - '&6&lAternumAuction &7— converters'
+    - '&7Usage: &f/ahadmin convert <plugin>'
   help:
     - '&#FF6A00&lAternumAuction &7v%version%'
     - '&e/ah &7— open the auction house'
@@ -67,6 +106,7 @@ messages:
     - '&e/ah history &7— transaction history'
     - '&e/ah expired &7— claim items and payouts'
     - '&e/ah categories &7— browse categories'
+    - '&e/ah search <query> &7— search the auction house'
     - '&e/ah limit &7— your current lot limit'
     - '&e/ah reload &7— reload the plugin'
 
@@ -190,6 +230,25 @@ menu:
     action-request: 'sell to request'
     request-line: '&7Wanted for: &a%price% &7for &f%amount%'
     preview-line: '&eRMB &8— &fpreview shulker contents'
+    sort-lore:
+      header: '&7Available sorting modes:'
+      entry: '&7• &f%label%'
+      selected: '&6➜ &f%label%'
+      hint-next: '&eLMB &8- &fnext mode'
+      hint-prev: '&eRMB &8- &fprevious mode'
+    type-lore:
+      header: '&7Available auction types:'
+      entry: '&7• &f%label%'
+      selected: '&6➜ &f%label%'
+      hint-next: '&eLMB &8- &fnext type'
+      hint-prev: '&eRMB &8- &fprevious type'
+    category-lore:
+      header: '&7Available categories:'
+      all: 'All categories'
+      entry: '&7• &f%label%'
+      selected: '&6➜ &f%label%'
+      hint-next: '&eLMB &8- &fnext category'
+      hint-prev: '&eRMB &8- &fopen all categories'
     mode-bin:
       name: '&a&lBuy now'
       lore: '&7Fixed-price listings||&eClick to open'
@@ -204,7 +263,7 @@ menu:
       selected-lore: '&aCurrent section'
     category-switch:
       name: '&d&lCategory: &f%category%'
-      lore: '&7LMB &8- &fnext category||&7RMB &8- &fprevious category||&8Categories switch in this menu'
+      lore: '&7LMB &8- &fnext category||&7RMB &8- &fopen all categories||&8Categories switch in this menu'
     auction-type:
       name: '&b&lAuction type: &f%filter%'
       lore: '&7LMB &8- &fnext type||&7RMB &8- &fprevious type||&8Buy now, bidding and buy requests'
@@ -276,6 +335,7 @@ menu:
     payouts:
       name: '&e&lPending payouts'
       line: '&7%description% &8— &e%amount%'
+      empty: '&7No pending payouts'
     empty:
       name: '&8&l· &7&lNOTHING HERE &8&l·'
       lore:

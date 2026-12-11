@@ -13,6 +13,8 @@ import org.bukkit.inventory.ItemStack;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -22,6 +24,9 @@ import java.util.UUID;
 
 /**
  * YAML backend. Simple, human readable and dependency free.
+ *
+ * <p>Writes go to a temporary file first and are moved over the real file,
+ * which prevents a crash from leaving a half-written data.yml.</p>
  *
  * @author Fonisha (https://github.com/Fonisha)
  */
@@ -44,9 +49,10 @@ public final class YamlStorage implements Storage {
     }
 
     @Override
-    public List<AuctionItem> loadAuctions() {
-        List<AuctionItem> result = new ArrayList<>();
+    public synchronized List<AuctionItem> loadAuctions() {
         YamlConfiguration data = read();
+        if (data == null) return null;
+        List<AuctionItem> result = new ArrayList<>();
         ConfigurationSection section = data.getConfigurationSection("auctions");
         if (section == null) return result;
         for (String key : section.getKeys(false)) {
@@ -71,7 +77,8 @@ public final class YamlStorage implements Storage {
                         data.getDouble(path + ".top-bid"),
                         uuid(data.getString(path + ".top-bidder")),
                         data.getString(path + ".top-bidder-name", ""),
-                        data.getInt(path + ".views")
+                        data.getInt(path + ".views"),
+                        data.getLong(path + ".revision", 0)
                 ));
             } catch (Exception ignored) {
             }
@@ -80,9 +87,10 @@ public final class YamlStorage implements Storage {
     }
 
     @Override
-    public Map<UUID, List<ItemStack>> loadClaims() {
-        Map<UUID, List<ItemStack>> result = new HashMap<>();
+    public synchronized Map<UUID, List<ItemStack>> loadClaims() {
         YamlConfiguration data = read();
+        if (data == null) return null;
+        Map<UUID, List<ItemStack>> result = new HashMap<>();
         ConfigurationSection section = data.getConfigurationSection("claims");
         if (section == null) return result;
         for (String key : section.getKeys(false)) {
@@ -99,9 +107,10 @@ public final class YamlStorage implements Storage {
     }
 
     @Override
-    public List<ItemStack> loadClaims(UUID owner) {
-        List<ItemStack> result = new ArrayList<>();
+    public synchronized List<ItemStack> loadClaims(UUID owner) {
         YamlConfiguration data = read();
+        if (data == null) return null;
+        List<ItemStack> result = new ArrayList<>();
         for (Object object : data.getList("claims." + owner, Collections.emptyList())) {
             if (object instanceof ItemStack) result.add((ItemStack) object);
         }
@@ -109,9 +118,11 @@ public final class YamlStorage implements Storage {
     }
 
     @Override
-    public List<Payout> loadPayouts() {
+    public synchronized List<Payout> loadPayouts() {
+        YamlConfiguration data = read();
+        if (data == null) return null;
         List<Payout> result = new ArrayList<>();
-        for (Map<?, ?> map : read().getMapList("payouts")) {
+        for (Map<?, ?> map : data.getMapList("payouts")) {
             Payout payout = payout(map);
             if (payout != null) result.add(payout);
         }
@@ -119,16 +130,20 @@ public final class YamlStorage implements Storage {
     }
 
     @Override
-    public List<Payout> loadPayouts(UUID owner) {
+    public synchronized List<Payout> loadPayouts(UUID owner) {
+        List<Payout> all = loadPayouts();
+        if (all == null) return null;
         List<Payout> result = new ArrayList<>();
-        for (Payout payout : loadPayouts()) if (payout.player().equals(owner)) result.add(payout);
+        for (Payout payout : all) if (payout.player().equals(owner)) result.add(payout);
         return result;
     }
 
     @Override
-    public List<Transaction> loadTransactions() {
+    public synchronized List<Transaction> loadTransactions() {
+        YamlConfiguration data = read();
+        if (data == null) return null;
         List<Transaction> result = new ArrayList<>();
-        for (Map<?, ?> map : read().getMapList("transactions")) {
+        for (Map<?, ?> map : data.getMapList("transactions")) {
             try {
                 result.add(new Transaction(
                         UUID.fromString(String.valueOf(map.get("id"))),
@@ -150,9 +165,11 @@ public final class YamlStorage implements Storage {
     }
 
     @Override
-    public Map<UUID, Integer> loadLimits() {
+    public synchronized Map<UUID, Integer> loadLimits() {
+        YamlConfiguration data = read();
+        if (data == null) return null;
         Map<UUID, Integer> result = new HashMap<>();
-        ConfigurationSection section = read().getConfigurationSection("limits");
+        ConfigurationSection section = data.getConfigurationSection("limits");
         if (section == null) return result;
         for (String key : section.getKeys(false)) {
             try {
@@ -165,13 +182,15 @@ public final class YamlStorage implements Storage {
     }
 
     @Override
-    public int limitBonus(UUID player) {
-        return read().getInt("limits." + player, 0);
+    public synchronized int limitBonus(UUID player) {
+        YamlConfiguration data = read();
+        return data == null ? 0 : data.getInt("limits." + player, 0);
     }
 
     @Override
     public synchronized void setLimitBonus(UUID player, int bonus) {
         YamlConfiguration data = read();
+        if (data == null) return;
         data.set("limits." + player, bonus <= 0 ? null : bonus);
         write(data);
     }
@@ -179,6 +198,12 @@ public final class YamlStorage implements Storage {
     @Override
     public synchronized void saveAuction(AuctionItem auction) {
         YamlConfiguration data = read();
+        if (data == null) return;
+        writeAuction(data, auction);
+        write(data);
+    }
+
+    private void writeAuction(YamlConfiguration data, AuctionItem auction) {
         String path = "auctions." + auction.id();
         data.set(path + ".seller", auction.seller().toString());
         data.set(path + ".seller-name", auction.sellerName());
@@ -195,21 +220,55 @@ public final class YamlStorage implements Storage {
         data.set(path + ".top-bidder", auction.topBidder() == null ? "" : auction.topBidder().toString());
         data.set(path + ".top-bidder-name", auction.topBidderName());
         data.set(path + ".views", auction.views());
+        data.set(path + ".revision", auction.revision());
+    }
+
+    @Override
+    public synchronized boolean createAuction(AuctionItem auction) {
+        YamlConfiguration data = read();
+        if (data == null) return false;
+        if (data.isConfigurationSection("auctions." + auction.id())) return false;
+        auction.markSaved(0);
+        writeAuction(data, auction);
         write(data);
+        return true;
+    }
+
+    @Override
+    public synchronized boolean updateAuction(AuctionItem auction) {
+        YamlConfiguration data = read();
+        if (data == null) return false;
+        String path = "auctions." + auction.id();
+        if (!data.isConfigurationSection(path)) return false;
+        long stored = data.getLong(path + ".revision", 0);
+        if (auction.revision() >= 0 && stored != auction.revision()) return false;
+        auction.markSaved(stored + 1);
+        writeAuction(data, auction);
+        write(data);
+        return true;
     }
 
     @Override
     public synchronized void deleteAuction(UUID id) {
         YamlConfiguration data = read();
+        if (data == null) return;
         data.set("auctions." + id, null);
         write(data);
     }
 
     @Override
     public synchronized boolean reserveAuction(UUID id) {
+        return reserveAuction(id, -1);
+    }
+
+    @Override
+    public synchronized boolean reserveAuction(UUID id, long revision) {
         YamlConfiguration data = read();
-        if (!data.isConfigurationSection("auctions." + id)) return false;
-        data.set("auctions." + id, null);
+        if (data == null) return false;
+        String path = "auctions." + id;
+        if (!data.isConfigurationSection(path)) return false;
+        if (revision >= 0 && data.getLong(path + ".revision", 0) != revision) return false;
+        data.set(path, null);
         write(data);
         return true;
     }
@@ -217,32 +276,69 @@ public final class YamlStorage implements Storage {
     @Override
     public synchronized void saveClaims(UUID owner, List<ItemStack> items) {
         YamlConfiguration data = read();
+        if (data == null) return;
         if (items == null || items.isEmpty()) data.set("claims." + owner, null);
         else data.set("claims." + owner, items);
         write(data);
     }
 
     @Override
+    public synchronized boolean addClaim(UUID owner, ItemStack item) {
+        if (item == null) return true;
+        YamlConfiguration data = read();
+        if (data == null) return false;
+        List<ItemStack> items = new ArrayList<>();
+        for (Object object : data.getList("claims." + owner, Collections.emptyList())) {
+            if (object instanceof ItemStack) items.add((ItemStack) object);
+        }
+        items.add(item);
+        data.set("claims." + owner, items);
+        write(data);
+        return true;
+    }
+
+    @Override
+    public synchronized List<ItemStack> takeClaims(UUID owner) {
+        YamlConfiguration data = read();
+        if (data == null) return null;
+        List<ItemStack> items = new ArrayList<>();
+        for (Object object : data.getList("claims." + owner, Collections.emptyList())) {
+            if (object instanceof ItemStack) items.add((ItemStack) object);
+        }
+        data.set("claims." + owner, null);
+        write(data);
+        return items;
+    }
+
+    @Override
     public synchronized void savePayout(Payout payout) {
         YamlConfiguration data = read();
+        if (data == null) return;
         List<Map<?, ?>> payouts = new ArrayList<>(data.getMapList("payouts"));
+        payouts.add(payoutMap(payout));
+        data.set("payouts", payouts);
+        write(data);
+    }
+
+    private Map<String, Object> payoutMap(Payout payout) {
         Map<String, Object> map = new HashMap<>();
         map.put("player", payout.player().toString());
         map.put("currency", payout.currency());
         map.put("amount", payout.amount());
         map.put("description", payout.description());
         map.put("created", payout.createdAt());
-        payouts.add(map);
-        data.set("payouts", payouts);
-        write(data);
+        return map;
     }
 
     @Override
     public synchronized void deletePayout(Payout payout) {
         YamlConfiguration data = read();
+        if (data == null) return;
         List<Map<?, ?>> kept = new ArrayList<>();
         for (Map<?, ?> map : data.getMapList("payouts")) {
             boolean match = String.valueOf(map.get("player")).equalsIgnoreCase(payout.player().toString())
+                    && String.valueOf(map.get("currency")).equalsIgnoreCase(String.valueOf(payout.currency()))
+                    && number(map.get("amount")) == payout.amount()
                     && number(map.get("created")) == payout.createdAt();
             if (!match) kept.add(map);
         }
@@ -251,8 +347,25 @@ public final class YamlStorage implements Storage {
     }
 
     @Override
+    public synchronized List<Payout> takePayouts(UUID owner) {
+        YamlConfiguration data = read();
+        if (data == null) return null;
+        List<Payout> taken = new ArrayList<>();
+        List<Map<?, ?>> kept = new ArrayList<>();
+        for (Map<?, ?> map : data.getMapList("payouts")) {
+            Payout payout = payout(map);
+            if (payout != null && payout.player().equals(owner)) taken.add(payout);
+            else kept.add(map);
+        }
+        data.set("payouts", new ArrayList<Object>(kept));
+        write(data);
+        return taken;
+    }
+
+    @Override
     public synchronized void addTransaction(Transaction transaction) {
         YamlConfiguration data = read();
+        if (data == null) return;
         List<Map<?, ?>> transactions = new ArrayList<>(data.getMapList("transactions"));
         Map<String, Object> map = new HashMap<>();
         map.put("id", transaction.id().toString());
@@ -271,6 +384,27 @@ public final class YamlStorage implements Storage {
             transactions = new ArrayList<Map<?, ?>>(transactions.subList(transactions.size() - 5000, transactions.size()));
         }
         data.set("transactions", transactions);
+        write(data);
+    }
+
+    @Override
+    public synchronized void updateAuctionViews(UUID id, int views) {
+        YamlConfiguration data = read();
+        if (data == null) return;
+        String path = "auctions." + id;
+        if (!data.isConfigurationSection(path)) return;
+        data.set(path + ".views", views);
+        write(data);
+    }
+
+    @Override
+    public synchronized void pruneTransactions(int keep) {
+        YamlConfiguration data = read();
+        if (data == null) return;
+        List<Map<?, ?>> transactions = new ArrayList<>(data.getMapList("transactions"));
+        if (transactions.size() <= Math.max(0, keep)) return;
+        data.set("transactions", new ArrayList<Object>(transactions.subList(
+                Math.max(0, transactions.size() - Math.max(0, keep)), transactions.size())));
         write(data);
     }
 
@@ -294,14 +428,30 @@ public final class YamlStorage implements Storage {
     }
 
     private YamlConfiguration read() {
-        return YamlConfiguration.loadConfiguration(file);
+        try {
+            if (!file.exists()) return new YamlConfiguration();
+            return YamlConfiguration.loadConfiguration(file);
+        } catch (Exception exception) {
+            plugin.getLogger().warning("Could not read " + file.getName() + ": " + exception.getMessage());
+            return null;
+        }
     }
 
     private void write(YamlConfiguration data) {
+        File parent = file.getParentFile();
+        if (parent != null) parent.mkdirs();
+        File temporary = new File(file.getParentFile(), file.getName() + ".tmp");
         try {
-            data.save(file);
+            data.save(temporary);
+            try {
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (Exception atomicFailure) {
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException exception) {
             plugin.getLogger().warning("Could not write " + file.getName() + ": " + exception.getMessage());
+            if (temporary.exists() && !temporary.delete()) temporary.deleteOnExit();
         }
     }
 

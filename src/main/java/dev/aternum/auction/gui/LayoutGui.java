@@ -237,8 +237,12 @@ public class LayoutGui extends Gui {
         if (cache == null) {
             cache = placeholders(plugin, context, pages, safePage + 1);
             int size = contentSize();
+            boolean empty = size == 0;
+            if (context.type == MenuType.EXPIRED) {
+                empty = empty && plugin.getAuctionManager().payouts(context.viewer.getUniqueId()).isEmpty();
+            }
             cache.put("results", String.valueOf(size));
-            cache.put("empty", size == 0 ? "yes" : "no");
+            cache.put("empty", empty ? "yes" : "no");
         }
         return cache;
     }
@@ -323,11 +327,12 @@ public class LayoutGui extends Gui {
 
     /**
      * First slot of the content block. Short lists are centered inside the
-     * first content row, which keeps small menus from hugging the left edge.
+     * first content row when the layout enables {@code center-content}.
      */
     private int contentOffset(int size) {
         int base = layout.contentStart();
-        return base;
+        if (!layout.centerContent() || size <= 0 || size >= 9) return base;
+        return base + Math.max(0, (9 - size) / 2);
     }
 
     private void renderAuctions(int start, int capacity, int offset) {
@@ -350,10 +355,17 @@ public class LayoutGui extends Gui {
                     } else if (auction.type() == AuctionType.BUY_REQUEST) {
                         MenuContext request = MenuContext.confirm(player, auction, LayoutGui.this, false, false);
                         request.request = true;
-                        new LayoutGui(plugin, request).open(player);
-                    } else {
+                        if (plugin.getConfig().getBoolean("settings.confirm-purchase", true)) {
+                            new LayoutGui(plugin, request).open(player);
+                        } else {
+                            executePurchase(player, request);
+                        }
+                    } else if (plugin.getConfig().getBoolean("settings.confirm-purchase", true)) {
                         new LayoutGui(plugin, MenuContext.confirm(player, auction, LayoutGui.this,
                                 auction.type() == AuctionType.BID, false)).open(player);
+                    } else {
+                        executePurchase(player, MenuContext.confirm(player, auction, LayoutGui.this,
+                                auction.type() == AuctionType.BID, false));
                     }
                 }
             });
@@ -383,7 +395,18 @@ public class LayoutGui extends Gui {
                 historyMeta.setLore(lore);
                 historyItem.setItemMeta(historyMeta);
             }
-            set(offset + index - start, historyItem);
+            final ItemStack previewItem = historyItem;
+            set(offset + index - start, historyItem, new ClickHandler() {
+                @Override
+                public void click(InventoryClickEvent event) {
+                    if (!event.isRightClick()) return;
+                    if (!plugin.getConfig().getBoolean("settings.item.preview-containers", true)) return;
+                    if (!ContainerUtil.isContainer(previewItem)) return;
+                    Player player = (Player) event.getWhoClicked();
+                    new LayoutGui(plugin, MenuContext.preview(player, previewItem,
+                            ContainerUtil.contents(previewItem), LayoutGui.this)).open(player);
+                }
+            });
         }
     }
 
@@ -407,7 +430,10 @@ public class LayoutGui extends Gui {
             final Currency currency = currencies.get(index);
             Map<String, String> map = new HashMap<>(placeholders());
             map.put("currency", currency.displayName());
-            map.put("balance", currency.available() ? "—" : plugin.getMessages().raw("messages.no-economy").replace("%currency%", currency.id()));
+            map.put("balance", currency.available()
+                    ? plugin.getCurrencyRegistry().format(currency.id(),
+                    plugin.getCurrencyRegistry().balance(currency.id(), context.viewer))
+                    : plugin.getMessages().raw("messages.no-economy").replace("%currency%", currency.id()));
             List<String> lore = new ArrayList<>();
             for (String line : plugin.getMessages().rawList("menu.currency.item-lore")) {
                 lore.add(plugin.getMessages().resolve(line, map));
@@ -436,8 +462,12 @@ public class LayoutGui extends Gui {
                 @Override
                 public void click(InventoryClickEvent event) {
                     Player player = (Player) event.getWhoClicked();
+                    AuctionType type = context.filter == null ? null : context.filter.auctionType();
+                    AuctionFilter filter = type == null
+                            ? AuctionFilter.category(category.id())
+                            : AuctionFilter.mode(type, category.id());
                     plugin.openMenu(player, MenuType.MAIN,
-                            MenuContext.main(player, AuctionFilter.category(category.id()), context.sort, 0));
+                            MenuContext.main(player, filter, context.sort, 0));
                 }
             });
         }
@@ -459,13 +489,23 @@ public class LayoutGui extends Gui {
             map.put("views", String.valueOf(auction.views()));
             map.put("time", MenuUtil.time(auction.expiresAt() - System.currentTimeMillis()));
             map.put("category", Text.strip(plugin.getCategoryManager().displayName(auction.category())));
-                    String actionKey = auction.seller().equals(context.viewer.getUniqueId())
-                            ? "menu.main.action-remove"
-                            : auction.type() == AuctionType.BID ? "menu.main.action-bid" : "menu.main.action-buy";
-                    map.put("action", plugin.getMessages().raw(actionKey));
-            map.put("price", plugin.getAuctionManager().format(auction.currency(), auction.price()));
-            map.put("amount", String.valueOf(auction.item() == null ? 0 : auction.item().getAmount()));
-            String priceLine = plugin.getMessages().raw(auction.type() == AuctionType.BID ? "menu.main.start-line" : "menu.main.price-line");
+            String actionKey = auction.seller().equals(context.viewer.getUniqueId())
+                    ? "menu.main.action-remove"
+                    : auction.type() == AuctionType.BID ? "menu.main.action-bid"
+                    : auction.type() == AuctionType.BUY_REQUEST ? "menu.main.action-request"
+                    : "menu.main.action-buy";
+            map.put("action", plugin.getMessages().raw(actionKey));
+            int stackAmount = auction.item() == null ? 0 : auction.item().getAmount();
+            if (auction.type() == AuctionType.BUY_REQUEST) {
+                map.put("price", plugin.getAuctionManager().format(auction.currency(), auction.price()));
+                map.put("amount", String.valueOf(stackAmount));
+            } else {
+                map.put("price", plugin.getAuctionManager().format(auction.currency(), auction.price()));
+                map.put("amount", String.valueOf(stackAmount));
+            }
+            String priceLine = plugin.getMessages().raw(auction.type() == AuctionType.BID
+                    ? "menu.main.start-line"
+                    : auction.type() == AuctionType.BUY_REQUEST ? "menu.main.request-line" : "menu.main.price-line");
             String bidLine = auction.hasBid() ? plugin.getMessages().raw("menu.main.bid-line") : "";
             List<String> lore = new ArrayList<>();
             for (String line : plugin.getMessages().rawList("menu.main.auction-lore")) {
@@ -585,7 +625,7 @@ public class LayoutGui extends Gui {
                         AuctionManagerPlaceholders.of("description", payout.description(),
                                 "amount", plugin.getAuctionManager().format(payout.currency(), payout.amount()))));
             }
-            if (pending.isEmpty()) payoutLore.add(plugin.getMessages().resolve("lang:menu.expired.empty.name", map));
+            if (pending.isEmpty()) payoutLore.add(plugin.getMessages().resolve("lang:menu.expired.payouts.empty", map));
             return ItemBuilder.head(item.texture(), item.head(),
                     plugin.getMessages().resolve("lang:menu.expired.payouts.name", map), payoutLore, item.glow());
         }
@@ -595,7 +635,15 @@ public class LayoutGui extends Gui {
             name = plugin.getMessages().raw(base + ".name");
             lore = plugin.getMessages().resolveList(plugin.getMessages().rawList(base + ".lore"), map);
             if (context.auction != null) {
-                map.put("price", plugin.getAuctionManager().format(context.auction.currency(), context.auction.currentPrice()));
+                double displayPrice = context.confirmedPrice > 0
+                        ? context.confirmedPrice : context.auction.currentPrice();
+                int requestAmount = context.auction.item() == null ? 0 : context.auction.item().getAmount();
+                if (context.request && requestAmount > 0) {
+                    int deliver = Math.min(Math.max(1, context.confirmedAmount), requestAmount);
+                    displayPrice = context.auction.price() / requestAmount * deliver;
+                    map.put("amount", String.valueOf(deliver));
+                }
+                map.put("price", plugin.getAuctionManager().format(context.auction.currency(), displayPrice));
                 name = plugin.getMessages().resolve(name, map);
                 lore = plugin.getMessages().resolveList(lore, map);
             }
@@ -611,7 +659,8 @@ public class LayoutGui extends Gui {
                 .name(name)
                 .lore(lore)
                 .glow(item.glow())
-                .modelData(item.customModelData())
+                .modelData(item.customModelData(),
+                        plugin.getConfig().getBoolean("settings.item.allow-custom-model-data", true))
                 .build();
     }
 
@@ -630,11 +679,16 @@ public class LayoutGui extends Gui {
                 case "SORT": sortNext(player, event); break;
                 case "MODE": changeMode(player, argument, event); break;
                 case "CATEGORY": changeCategory(player, argument, event); break;
+                case "SEARCH": promptSearch(player); break;
                 case "CLOSE": player.closeInventory(); break;
                 case "BACK": back(player); break;
                 case "SOUND": SoundUtil.play(plugin, player, argument); break;
                 case "MESSAGE": plugin.getMessages().send(player, argument, placeholders()); break;
                 case "CLAIM":
+                    if (!player.hasPermission("aternumauction.expired")) {
+                        plugin.getMessages().send(player, "no-permission");
+                        break;
+                    }
                     plugin.getAuctionManager().claim(player);
                     new LayoutGui(plugin, context.copy()).open(player);
                     break;
@@ -643,12 +697,28 @@ public class LayoutGui extends Gui {
                 case "REMOVE": purchase(player); break;
                 case "REFRESH": new LayoutGui(plugin, context.copy()).open(player); break;
                 case "RELOAD":
+                    if (!player.hasPermission("aternumauction.reload")) {
+                        plugin.getMessages().send(player, "no-permission");
+                        break;
+                    }
                     plugin.reloadPlugin();
                     plugin.getMessages().send(player, "reloaded");
                     new LayoutGui(plugin, context.copy()).open(player);
                     break;
-                case "PURGE": purge(player, argument); break;
-                case "CMD": Bukkit.dispatchCommand(Bukkit.getConsoleSender(), argument); break;
+                case "PURGE":
+                    if (!player.hasPermission("aternumauction.admin.purge")) {
+                        plugin.getMessages().send(player, "no-permission");
+                        break;
+                    }
+                    purge(player, argument);
+                    break;
+                case "CMD":
+                    if (!player.hasPermission("aternumauction.admin")) {
+                        plugin.getMessages().send(player, "no-permission");
+                        break;
+                    }
+                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), argument);
+                    break;
                 case "PLAYER": player.performCommand(argument); break;
                 default: break;
             }
@@ -660,6 +730,10 @@ public class LayoutGui extends Gui {
         switch (id) {
             case "main":
             case "auction":
+                if (!player.hasPermission("aternumauction.use")) {
+                    plugin.getMessages().send(player, "no-permission");
+                    return;
+                }
                 plugin.openMenu(player, MenuType.MAIN, MenuContext.main(player, AuctionFilter.type(AuctionType.BIN), context.sort, 0));
                 break;
             case "bin":
@@ -676,21 +750,52 @@ public class LayoutGui extends Gui {
                 break;
             case "my":
             case "mine":
+                if (!player.hasPermission("aternumauction.use")) {
+                    plugin.getMessages().send(player, "no-permission");
+                    return;
+                }
                 plugin.openMenu(player, MenuType.MY, MenuContext.main(player, AuctionFilter.mine(player.getUniqueId()), context.sort, 0));
                 break;
             case "history":
+                if (!player.hasPermission("aternumauction.history")) {
+                    plugin.getMessages().send(player, "no-permission");
+                    return;
+                }
                 plugin.openMenu(player, MenuType.HISTORY, new MenuContext(MenuType.HISTORY, player));
                 break;
             case "expired":
+                if (!player.hasPermission("aternumauction.expired")) {
+                    plugin.getMessages().send(player, "no-permission");
+                    return;
+                }
                 plugin.openMenu(player, MenuType.EXPIRED, new MenuContext(MenuType.EXPIRED, player));
                 break;
             case "categories":
-                plugin.openMenu(player, MenuType.MAIN, MenuContext.main(player, AuctionFilter.type(AuctionType.BIN), context.sort, 0));
+                if (!player.hasPermission("aternumauction.use")) {
+                    plugin.getMessages().send(player, "no-permission");
+                    return;
+                }
+                plugin.openMenu(player, MenuType.CATEGORIES, new MenuContext(MenuType.CATEGORIES, player));
+                break;
+            case "search":
+                if (!player.hasPermission("aternumauction.use")) {
+                    plugin.getMessages().send(player, "no-permission");
+                    return;
+                }
+                promptSearch(player);
                 break;
             case "admin":
+                if (!player.hasPermission("aternumauction.admin")) {
+                    plugin.getMessages().send(player, "no-permission");
+                    return;
+                }
                 plugin.openMenu(player, MenuType.ADMIN, new MenuContext(MenuType.ADMIN, player));
                 break;
             case "currency":
+                if (!player.hasPermission("aternumauction.currency.select")) {
+                    plugin.getMessages().send(player, "no-permission");
+                    return;
+                }
                 plugin.openMenu(player, MenuType.CURRENCY, context.copy());
                 break;
             default:
@@ -733,22 +838,25 @@ public class LayoutGui extends Gui {
         List<CategoryManager.Category> all = new ArrayList<>(plugin.getCategoryManager().all());
         if (all.isEmpty()) return;
         if ("cycle".equalsIgnoreCase(direction)) {
+            if (event != null && event.isRightClick()) {
+                plugin.openMenu(player, MenuType.CATEGORIES, new MenuContext(MenuType.CATEGORIES, player));
+                SoundUtil.play(plugin, player, "click");
+                return;
+            }
             AuctionType mode = context.filter == null ? AuctionType.BIN : context.filter.auctionType();
             String current = context.filter == null ? null : context.filter.category();
-            int index = 0;
+            int index = -1;
             for (int i = 0; i < all.size(); i++) {
                 if (all.get(i).id().equalsIgnoreCase(current)) {
-                    index = i + 1;
+                    index = i;
                     break;
                 }
             }
-            boolean backwards = event.isRightClick();
-            int next = backwards ? index - 1 : index + 1;
-            if (next < 0) next = all.size();
-            if (next > all.size()) next = 0;
+            int next = index + 1;
+            if (next >= all.size()) next = 0;
             AuctionFilter filter = next == 0
                     ? AuctionFilter.type(mode)
-                    : AuctionFilter.mode(mode, all.get(next - 1).id());
+                    : AuctionFilter.mode(mode, all.get(next).id());
             plugin.openMenu(player, MenuType.MAIN, MenuContext.main(player, filter, context.sort, 0));
             SoundUtil.play(plugin, player, "click");
             return;
@@ -791,16 +899,17 @@ public class LayoutGui extends Gui {
 
     private List<String> sortLore() {
         List<String> lore = new ArrayList<>();
-        lore.add("&7Доступные типы сортировки:");
+        lore.add(plugin.getMessages().raw("menu.main.sort-lore.header"));
         AuctionSort selected = context.sort == null ? AuctionSort.NEWEST : context.sort;
         for (AuctionSort sort : AuctionSort.values()) {
             String label = plugin.getMessages().raw("sort." + sort.id());
             if (label.equals("sort." + sort.id())) label = sort.id();
-            lore.add((sort == selected ? "&6➜ &f" : "&7• &f") + label);
+            String key = sort == selected ? "menu.main.sort-lore.selected" : "menu.main.sort-lore.entry";
+            lore.add(plugin.getMessages().raw(key).replace("%label%", label));
         }
         lore.add("");
-        lore.add("&eЛКМ &8— &fследующий тип");
-        lore.add("&eПКМ &8— &fпредыдущий тип");
+        lore.add(plugin.getMessages().raw("menu.main.sort-lore.hint-next"));
+        lore.add(plugin.getMessages().raw("menu.main.sort-lore.hint-prev"));
         return lore;
     }
 
@@ -808,30 +917,35 @@ public class LayoutGui extends Gui {
         List<String> lore = new ArrayList<>();
         AuctionType selected = context.filter == null || context.filter.auctionType() == null
                 ? AuctionType.BIN : context.filter.auctionType();
-        lore.add("&7Доступные типы аукциона:");
+        lore.add(plugin.getMessages().raw("menu.main.type-lore.header"));
         for (AuctionType type : AuctionType.values()) {
             String id = type == AuctionType.BUY_REQUEST ? "buy-request" : type.name().toLowerCase();
             String label = plugin.getMessages().raw("filter." + id);
-            lore.add((type == selected ? "&6➜ &f" : "&7• &f") + label);
+            String key = type == selected ? "menu.main.type-lore.selected" : "menu.main.type-lore.entry";
+            lore.add(plugin.getMessages().raw(key).replace("%label%", label));
         }
         lore.add("");
-        lore.add("&eЛКМ &8— &fследующий тип");
-        lore.add("&eПКМ &8— &fпредыдущий тип");
+        lore.add(plugin.getMessages().raw("menu.main.type-lore.hint-next"));
+        lore.add(plugin.getMessages().raw("menu.main.type-lore.hint-prev"));
         return lore;
     }
 
     private List<String> categoryLore() {
         List<String> lore = new ArrayList<>();
         String selected = context.filter == null ? null : context.filter.category();
-        lore.add("&7Доступные категории:");
-        lore.add((selected == null ? "&6➜ &f" : "&7• &f") + "Все категории");
+        lore.add(plugin.getMessages().raw("menu.main.category-lore.header"));
+        lore.add((selected == null
+                ? plugin.getMessages().raw("menu.main.category-lore.selected")
+                : plugin.getMessages().raw("menu.main.category-lore.entry"))
+                .replace("%label%", plugin.getMessages().raw("menu.main.category-lore.all")));
         for (CategoryManager.Category category : plugin.getCategoryManager().all()) {
             boolean active = selected != null && selected.equalsIgnoreCase(category.id());
-            lore.add((active ? "&6➜ &f" : "&7• &f") + Text.color(category.displayName()));
+            String key = active ? "menu.main.category-lore.selected" : "menu.main.category-lore.entry";
+            lore.add(plugin.getMessages().raw(key).replace("%label%", Text.strip(category.displayName())));
         }
         lore.add("");
-        lore.add("&eЛКМ &8— &fследующая категория");
-        lore.add("&eПКМ &8— &fпредыдущая категория");
+        lore.add(plugin.getMessages().raw("menu.main.category-lore.hint-next"));
+        lore.add(plugin.getMessages().raw("menu.main.category-lore.hint-prev"));
         return lore;
     }
 
@@ -872,13 +986,33 @@ public class LayoutGui extends Gui {
     }
 
     private void purchase(Player player) {
-        if (context.auction == null) return;
+        executePurchase(player, context);
+    }
+
+    private void executePurchase(Player player, MenuContext purchaseContext) {
+        if (purchaseContext.auction == null) return;
         AuctionResult result;
-        if (context.remove) result = plugin.getAuctionManager().remove(player, context.auction.id(), false);
-        else if (context.request) result = plugin.getAuctionManager().fulfilRequest(player, context.auction.id(),
-                player.getItemInHand() == null ? 0 : player.getItemInHand().getAmount());
-        else if (context.bid) result = plugin.getAuctionManager().bid(player, context.auction.id());
-        else result = plugin.getAuctionManager().buy(player, context.auction.id());
+        if (purchaseContext.remove) {
+            result = plugin.getAuctionManager().remove(player, purchaseContext.auction.id(), false);
+        } else if (purchaseContext.request) {
+            int amount = purchaseContext.confirmedAmount;
+            if (amount <= 0) {
+                ItemStack hand = player.getInventory().getItemInMainHand();
+                amount = hand == null ? 0 : hand.getAmount();
+            } else {
+                ItemStack hand = player.getInventory().getItemInMainHand();
+                if (hand == null || hand.getType() == Material.AIR || hand.getAmount() < amount) {
+                    plugin.getMessages().send(player, "cancelled");
+                    return;
+                }
+            }
+            result = plugin.getAuctionManager().fulfilRequest(player, purchaseContext.auction.id(), amount);
+        } else if (purchaseContext.bid) {
+            result = plugin.getAuctionManager().bid(player, purchaseContext.auction.id(),
+                    purchaseContext.confirmedPrice > 0 ? purchaseContext.confirmedPrice : -1);
+        } else {
+            result = plugin.getAuctionManager().buy(player, purchaseContext.auction.id());
+        }
 
         if (result.messageKey() != null) plugin.getMessages().send(player, result.messageKey(), result.placeholders());
         if (result.success()) {
@@ -887,7 +1021,18 @@ public class LayoutGui extends Gui {
             plugin.openMenu(player, MenuType.MAIN, MenuContext.main(player, returnFilter(), context.sort, 0));
         } else {
             SoundUtil.play(plugin, player, "error");
-            new LayoutGui(plugin, context.copy()).open(player);
+            if ("price-changed".equals(result.messageKey()) && purchaseContext.auction != null) {
+                AuctionItem fresh = plugin.getAuctionManager().get(purchaseContext.auction.id());
+                if (fresh != null) {
+                    purchaseContext.auction = fresh;
+                    purchaseContext.confirmedPrice = fresh.currentPrice();
+                }
+            }
+            if (purchaseContext.request) {
+                ItemStack hand = player.getInventory().getItemInMainHand();
+                purchaseContext.confirmedAmount = hand == null ? 0 : hand.getAmount();
+            }
+            new LayoutGui(plugin, purchaseContext.copy()).open(player);
         }
     }
 
@@ -904,6 +1049,10 @@ public class LayoutGui extends Gui {
     }
 
     private void chooseCurrency(Player player, Currency currency) {
+        if (!player.hasPermission("aternumauction.currency.select")) {
+            plugin.getMessages().send(player, "no-permission");
+            return;
+        }
         if (!currency.available()) {
             plugin.getMessages().send(player, "no-economy", AuctionManagerPlaceholders.of("currency", currency.id()));
             SoundUtil.play(plugin, player, "error");
@@ -915,7 +1064,7 @@ public class LayoutGui extends Gui {
             player.closeInventory();
             return;
         }
-        ItemStack hand = player.getItemInHand();
+        ItemStack hand = player.getInventory().getItemInMainHand();
         if (hand == null || hand.getType() == Material.AIR || !hand.isSimilar(context.listingItem)
                 || hand.getAmount() < context.amount) {
             plugin.getMessages().send(player, "cancelled");

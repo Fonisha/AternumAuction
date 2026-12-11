@@ -13,5 +13,6 @@ public interface EconomyProvider {
     boolean has(OfflinePlayer player, double amount);
     boolean withdraw(OfflinePlayer player, double amount);
     boolean deposit(OfflinePlayer player, double amount);
+    double balance(OfflinePlayer player);
     String format(double amount);
 }

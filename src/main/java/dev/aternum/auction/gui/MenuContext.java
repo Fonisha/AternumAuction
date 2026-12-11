@@ -29,7 +29,9 @@ public final class MenuContext {
     public List<ItemStack> items = new ArrayList<>();
     public ItemStack listingItem;
     public double price;
+    public double confirmedPrice;
     public int amount;
+    public int confirmedAmount;
     public AuctionType listingType = AuctionType.BIN;
     public int hours;
 
@@ -57,6 +59,9 @@ public final class MenuContext {
         context.parent = parent;
         context.bid = bid;
         context.remove = remove;
+        context.confirmedPrice = auction == null ? 0 : auction.currentPrice();
+        ItemStack hand = player.getInventory().getItemInMainHand();
+        context.confirmedAmount = hand == null ? 0 : hand.getAmount();
         return context;
     }
 
@@ -92,7 +97,9 @@ public final class MenuContext {
         copy.items = items;
         copy.listingItem = listingItem;
         copy.price = price;
+        copy.confirmedPrice = confirmedPrice;
         copy.amount = amount;
+        copy.confirmedAmount = confirmedAmount;
         copy.listingType = listingType;
         copy.hours = hours;
         return copy;

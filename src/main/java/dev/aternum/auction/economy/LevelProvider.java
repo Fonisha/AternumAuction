@@ -33,6 +33,11 @@ public final class LevelProvider implements EconomyProvider {
     }
 
     @Override
+    public double balance(OfflinePlayer player) {
+        return player instanceof Player ? ((Player) player).getLevel() : 0;
+    }
+
+    @Override
     public String format(double amount) {
         return (int) amount + " lvl";
     }

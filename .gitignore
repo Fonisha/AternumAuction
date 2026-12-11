@@ -10,3 +10,4 @@ data.db
 player-settings.yml
 *.old.yml
 *.broken.yml
+/*.jar

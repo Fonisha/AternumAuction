@@ -61,6 +61,11 @@ public final class ItemProvider implements EconomyProvider {
         return true;
     }
 
+    @Override
+    public double balance(OfflinePlayer player) {
+        return player instanceof Player ? count((Player) player) / (double) amountPerUnit : 0;
+    }
+
     private int count(Player player) {
         int total = 0;
         for (ItemStack content : player.getInventory().getStorageContents()) {
